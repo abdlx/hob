@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HermesError, hermesProfile, hermesResource, hermesSessionKey, parseHermesSessionKey } from './hermes-client.mjs';
 import { avatarUrl } from './hermes-avatars.mjs';
-import { messageContentText, chatMessageText } from './hermes-content.mjs';
+import { messageContentText, chatMessageText, isCompactionSummary, isSlashCommandTurn } from './hermes-content.mjs';
 import { HermesRunJournal, TERMINAL_RUNS, runFingerprint } from './hermes-run-journal.mjs';
 import { createHermesChatPreviews } from './hermes-chat-previews.mjs';
 import { hermesActivityFeed } from './hermes-activity.mjs';
@@ -247,6 +247,9 @@ export function createHermesChatRoutes(client, bots, journal = new HermesRunJour
         id: String(message.id ?? `${owner.sessionId}-${message.displayIndex}`), role: message.role,
         content: message.displayContent, timestamp: iso(message.timestamp), status: 'complete',
         profile: owner.profile,
+        kind: isCompactionSummary(message.displayContent) ? 'compaction_summary'
+          : isSlashCommandTurn(message.role, message.displayContent) ? 'slash_command'
+          : message.display_kind,
       }))); return true;
     }
     if (match[2] === 'abort' && method === 'POST') {

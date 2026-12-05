@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { HermesError, hermesProfile, hermesResource, hermesSessionKey, hermesNativeSessionKey, parseHermesSessionKey } from './hermes-client.mjs';
-import { messageContentText, chatMessageText } from './hermes-content.mjs';
+import { messageContentText, chatMessageText, isCompactionSummary, isSlashCommandTurn } from './hermes-content.mjs';
 import { TERMINAL_RUNS, runFingerprint } from './hermes-run-journal.mjs';
 import { createHermesAttachments } from './hermes-attachments.mjs';
 import { workspaceUploads } from './workspace-uploads.mjs';
@@ -464,7 +464,10 @@ export function createHermesCanonicalChatRoutes({ bridge, client, journal, httpC
         && !exchanges?.isRelayNotification(owner.profile, messageContentText(message.content)))
         .map(message => ({ id: String(message.row_id ?? message.id ?? `${owner.sessionId}-${message.displayIndex}`), role: message.role,
           content: message.displayContent, timestamp: iso(message.timestamp), status: 'complete',
-          profile: owner.profile }))); return true;
+          profile: owner.profile,
+          kind: isCompactionSummary(message.displayContent) ? 'compaction_summary'
+            : isSlashCommandTurn(message.role, message.displayContent) ? 'slash_command'
+            : message.display_kind }))); return true;
     }
     if (match[2] === 'run' && method === 'GET') { json(res, 200, { run: (await refresh(key)).run }); return true; }
     if (match[2] === 'attachments' && method === 'POST') {

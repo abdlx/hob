@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect } from 'react';
-import { ArrowDown, ArrowUpRight, CalendarClock, Check, FolderOpen, MessageCircle, ShieldAlert, X } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, CalendarClock, Check, ChevronDown, ChevronRight, FolderOpen, MessageCircle, ShieldAlert, X } from 'lucide-react';
 import { useChat } from '../context/ChatContext';
 import { ChatMessageItem } from './ChatMessageItem';
 import { HermesRunPanel } from './HermesRunPanel';
@@ -8,7 +8,7 @@ import { BotExchangeHistory, BotExchangeNotice } from './BotExchanges';
 import { exchangePeer, exchangeThreads } from '../services/bot-exchanges';
 import { useRuntime } from '../context/RuntimeContext';
 import { errorText } from './workspaceUtils';
-import type { SecurityApproval } from '../types/chat';
+import type { ChatMessage, SecurityApproval } from '../types/chat';
 import { useConversationScroll } from '../hooks/useConversationScroll';
 import { Skeleton } from './WorkspaceUI';
 import { HobTeamInbox } from './HobTeamWorkspace';
@@ -101,6 +101,7 @@ export function ChatMessageList() {
   const { messages, isLoading, agent, setActiveNav, isPreparing, isUnconfigured, activeSessionId, activity } = useChat();
   const runtime = useRuntime();
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [miscOpen, setMiscOpen] = useState(false);
 
   useEffect(() => {
     if (!isLoading) return;
@@ -116,8 +117,11 @@ export function ChatMessageList() {
   }, [isLoading, activity?.startTime]);
   const exchanges = useBotExchanges(agent?.id, activeSessionId, runtime === 'hermes');
   const visibleMessages = messages.filter((message) => message.content.trim());
+  const isMisc = (message: ChatMessage) => message.kind === 'compaction_summary' || message.kind === 'slash_command';
+  const miscMessages = visibleMessages.filter(isMisc);
+  const chatMessages = visibleMessages.filter((message) => !isMisc(message));
   const timeline = [
-    ...visibleMessages.map(message => ({ id: message.id, at: Date.parse(message.timestamp) || 0, node: <ChatMessageItem message={message} /> })),
+    ...chatMessages.map(message => ({ id: message.id, at: Date.parse(message.timestamp) || 0, node: <ChatMessageItem message={message} /> })),
     ...exchangeThreads(exchanges.rows, agent?.id || '').map(exchange => ({ id: `relay-thread:${agent?.id}:${exchangePeer(exchange, agent?.id || '')}`, at: exchange.createdAt, node: <BotExchangeNotice exchange={exchange} profile={agent!.id} /> })),
   ].sort((left, right) => left.at - right.at);
   const day = (at: number) => at ? new Date(at).toLocaleDateString() : '';
@@ -207,6 +211,24 @@ export function ChatMessageList() {
         {runtime === 'hermes' && agent && <HobTeamInbox key={`inbox:${agent.id}`} profile={agent.id} />}
         {exchanges.earlier && <p className="mb-2 text-center text-xs text-muted">Earlier bot conversations are available in Bot conversations.</p>}
         {exchanges.error && <p className="my-2 text-xs text-red-600" role="alert">Bot exchanges: {exchanges.error}</p>}
+        {miscMessages.length > 0 && (
+          <div className="mb-2">
+            <button
+              type="button"
+              onClick={() => setMiscOpen(open => !open)}
+              aria-expanded={miscOpen}
+              className="inline-flex items-center gap-1.5 rounded-full border border-hair bg-surface px-3 py-1 text-xs font-medium text-muted hover:text-ink hover:bg-hover cursor-pointer"
+            >
+              {miscOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              Misc · {miscMessages.length} {miscMessages.length === 1 ? 'event' : 'events'}
+            </button>
+            {miscOpen && (
+              <div className="mt-2 space-y-1 opacity-70 text-sm">
+                {miscMessages.map(message => <ChatMessageItem key={message.id} message={message} />)}
+              </div>
+            )}
+          </div>
+        )}
         {timeline.map((item, index) => <Fragment key={item.id}>
           {day(item.at) && (index === 0 || day(timeline[index - 1].at) !== day(item.at)) && <div className="my-1.5 text-center text-xs text-muted">{new Date(item.at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</div>}
           {item.node}

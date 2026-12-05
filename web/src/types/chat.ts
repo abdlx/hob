@@ -25,6 +25,8 @@ export interface ChatMessage {
   /** Hermes profile that owns local media referenced by this message. */
   profile?: string;
   toolCalls?: ToolCall[];
+  /** Server-classified machinery rows (compaction summaries, slash commands) that render in Misc. */
+  kind?: 'compaction_summary' | 'slash_command' | string;
 }
 
 export interface AgentListItem {
