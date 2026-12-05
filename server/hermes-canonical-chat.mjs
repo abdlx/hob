@@ -427,8 +427,9 @@ export function createHermesCanonicalChatRoutes({ bridge, client, journal, httpC
       if (owner.profile !== profile) throw new HermesError(400, 'Choose a conversation belonging to the selected bot.', 'INVALID_PROFILE');
       const input = await body(req);
       const selected = attachments.resolve(key, input.attachments);
+      const images = await attachments.stage(owner, selected.images, workspaceRoot);
       const content = [required(input.content, 'content', 100000), ...selected.references,
-        ...selected.images.map(image => `Attached image: ${JSON.stringify(image.path)}`)].join('\n\n');
+        ...images.map(image => `Attached image: ${JSON.stringify(image.path)}`)].join('\n\n');
       if (content.length > 100000) throw new HermesError(400, 'The correction is too long.', 'INVALID_REQUEST');
       const current = await refresh(key);
       if (!current.run || !['running', 'waiting_for_approval'].includes(current.run.status)) throw new HermesError(409, 'The active turn has finished. Send your message again.', 'RUN_NOT_ACTIVE');
@@ -508,13 +509,14 @@ export function createHermesCanonicalChatRoutes({ bridge, client, journal, httpC
     if (match[2] !== 'turns' || method !== 'POST') return false;
     const input = await body(req);
     const selected = attachments.resolve(key, input.attachments);
+    const images = await attachments.stage(owner, selected.images, workspaceRoot);
     const prompt = input.content || (input.attachments?.length ? 'Please review the attached files.' : '');
     const content = [required(prompt, 'content', 100000), ...selected.references].join('\n\n');
     if (content.length > 100000) throw new HermesError(400, 'The prompt and file references are too long.', 'INVALID_REQUEST');
     const before = await refresh(key);
     if (before.snapshot.pending.length) throw new HermesError(409, 'This conversation has active or unknown work. Review its status before submitting again.', 'RUN_ACTIVE');
     const run = await journal.reserve(key, { input: content, requestKey: input.idempotencyKey ?? randomUUID(),
-      credentialBinding: await client.credentialBinding(owner.profile), ...(selected.images.length ? { attachments: selected.images } : {}) });
+      credentialBinding: await client.credentialBinding(owner.profile), ...(images.length ? { attachments: images } : {}) });
     const queue = [];
     const firstToken = telemetry?.start(owner.profile, 'turn.first_token');
     let bytes = 0, wake, disconnected = false, accepted, heartbeat;

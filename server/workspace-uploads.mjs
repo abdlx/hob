@@ -148,7 +148,7 @@ export function workspaceUploads({ stateDir, workspaceRoot, reference }) {
         const handle = await open(filename, 'r');
         try { const prefix = Buffer.alloc(12); await handle.read(prefix); image = imageMime(prefix); } finally { await handle.close(); }
       }
-      const result = reference(key, filename, name, entries.reduce((n, e) => n + e.size, 0), image);
+      const result = reference(key, filename, name, entries.reduce((n, e) => n + e.size, 0), image, Boolean(image));
       result.uploadId = id;
       await writeFile(path.join(dir, 'receipt.tmp'), JSON.stringify(result));
       await rename(path.join(dir, 'receipt.tmp'), path.join(dir, 'receipt.json'));

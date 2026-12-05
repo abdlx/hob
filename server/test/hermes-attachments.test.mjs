@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { createHermesAttachments, MAX_ATTACHMENT_BYTES } from '../hermes-attachments.mjs';
 
 const owner = { profile: 'writer', sessionId: 'native-session' }, key = 'canonical-session-key';
@@ -41,4 +44,22 @@ test('attachment count, upload bounds, base64, unsupported images and path injec
   ]) await assert.rejects(f.service.upload(owner, key, value), error => error.status === 400);
   assert.equal(f.calls.length, 0);
   assert.throws(() => f.service.resolve(key, Array(11).fill('id')), error => error.status === 400);
+});
+test('workspace images are restaged into the gateway cache while cache images pass through', async () => {
+  const f = fixture();
+  const root = await mkdtemp(path.join(os.tmpdir(), 'hob-workspace-'));
+  try {
+    const file = path.join(root, 'uploads', 'photo.png');
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, Buffer.concat([image, Buffer.from([1, 2, 3])]));
+    // A path already inside the gateway cache is accepted by prompt.submit as-is.
+    assert.deepEqual(await f.service.stage(owner, [{ path: '/native/writer/cache/images/upload.png', mime: 'image/png' }], root),
+      [{ path: '/native/writer/cache/images/upload.png', mime: 'image/png' }]);
+    assert.equal(f.calls.length, 0);
+    // A workspace file has to travel through image.attach_bytes and yields the gateway path.
+    assert.deepEqual(await f.service.stage(owner, [{ path: file, mime: 'image/png', name: 'photo.png', workspace: true }], root),
+      [{ path: '/native/writer/cache/images/upload.png', mime: 'image/png' }]);
+    assert.deepEqual(f.calls.map(call => [call.profile, call.method]), [['writer', 'session.resume'], ['writer', 'image.attach_bytes']]);
+    assert.equal(f.calls[1].params.content_base64, Buffer.concat([image, Buffer.from([1, 2, 3])]).toString('base64'));
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
