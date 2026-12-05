@@ -232,8 +232,25 @@ export function createApp({ gateway, hermes = gateway?.kind === 'hermes' ? gatew
     if (req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'Cross-site requests are refused.');
     const origin = req.headers.origin;
     if (!origin) return;
+    let source;
+    try { source = new URL(origin); } catch { throw new HttpError(403, 'Request origin is malformed.'); }
+    // Browsers send the origin of the page they were loaded from. That is the
+    // canonical HOB_PUBLIC_URL for public traffic, but the same board is also
+    // legitimately opened over a LAN address or an alternate reverse-proxy
+    // host, and those pages must still be able to POST. Trust the request's own
+    // Host header (hostname and port only — the scheme is deliberately ignored
+    // because TLS may terminate at the proxy and the socket still looks like
+    // http). Genuinely foreign origins keep getting 403.
+    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    const hostDefaultsTo = req.socket.encrypted || forwardedProto === 'https' ? '443' : '80';
+    const hostPort = hostHeader.match(/:(\d+)$/)?.[1] || hostDefaultsTo;
+    const originPort = source.port || hostDefaultsTo;
+    const sameHost = Boolean(hostHeader)
+      && hostHeader.replace(/:\d+$/, '').replace(/^\[|\]$/g, '') === source.hostname.toLowerCase()
+      && hostPort === originPort;
     const allowed = publicUrl ? new URL(publicUrl).origin : `${req.socket.encrypted ? 'https' : 'http'}://${req.headers.host}`;
-    if (origin !== allowed) throw new HttpError(403, 'Request origin does not match hob.');
+    if (origin !== allowed && !sameHost) throw new HttpError(403, 'Request origin does not match hob.');
   };
   const rpc = (method, params = {}) => gateway.request(method, params);
   const startup = async profile => canonicalChat ? canonicalChat.readiness(profile || 'default') : gateway.connected

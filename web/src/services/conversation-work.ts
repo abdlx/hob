@@ -155,7 +155,16 @@ export class ConversationWork {
     if (this.active.get(work.sessionId) !== work) return false;
     this.active.delete(work.sessionId);
     this.versions.set(work.sessionId, this.version(work.sessionId) + 1);
-    if (error) this.errors.set(work.sessionId, error);
+    if (error) {
+      this.errors.set(work.sessionId, error);
+      // A rejected send must stay on screen. Keeping it in `outgoing` (rather
+      // than letting the work projection drop it) means the operator still sees
+      // their own text with an error status, and a reconcile against server
+      // history cannot erase it — the server never admitted the message.
+      const pending = this.outgoing.get(work.sessionId) || new Map();
+      pending.set(work.user.id, { message: { ...work.user, status: 'error' }, historyIds: work.historyIds });
+      this.outgoing.set(work.sessionId, pending);
+    }
     return true;
   }
 
