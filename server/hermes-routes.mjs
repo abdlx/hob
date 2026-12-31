@@ -4,6 +4,7 @@ import { containsStoredSecret, redactHermesSettings } from './hermes-settings.mj
 import { clearAvatar, readAvatar, setAvatar, streamAvatar } from './hermes-avatars.mjs';
 import { serveHermesMedia } from './hermes-media.mjs';
 import { createSavedProviders } from './hermes-saved-providers.mjs';
+import { probeCustomEndpoint } from './hermes-provider-probe.mjs';
 
 // Explicit public operations, rather than an arbitrary upstream-URL proxy.
 const MANAGEMENT = new Map([
@@ -38,6 +39,9 @@ export function createHermesRoutes(client, bots, { removeBot, home, stateDir, wo
     const profile = hermesProfile(profiles[0] ?? 'default');
     const options = { profile, method };
 
+    if (path === 'providers/probe' && method === 'POST') {
+      return json(res, 200, await probeCustomEndpoint(object(await body(req))));
+    }
     if (path === 'saved-providers' && method === 'GET') return json(res, 200, await savedProviders.list(profile));
     if (path === 'saved-providers' && method === 'POST') return json(res, 200, await savedProviders.operate(profile, await body(req)));
 

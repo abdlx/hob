@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, chatApi } from '../services/api';
-import { hermesConfigChanges } from '../services/hermes-settings';
+import { customEndpointName, hermesConfigChanges, isCustomProvider } from '../services/hermes-settings';
 import type { HermesConfig, HermesCredential } from '../services/hermes-settings';
 import { buttonClass, cardClass, Field, inputClass, Notice, Skeleton } from '../components/WorkspaceUI';
 import { errorText } from '../components/workspaceUtils';
@@ -146,15 +146,27 @@ function ProfileSettings({ profile, setProfile, section, visited }: { profile: s
         botName={profiles.find(item => item.name === profile)?.display_name || (profile === 'default' ? 'Main' : profile)}
         busy={busy || loading}
         onSave={async (newProvider, newModel, newKey, newSecret, newBaseUrl) => {
-          if (newSecret) {
-            await submit('credentials', { key: newKey, value: newSecret });
+          if (isCustomProvider(newProvider)) {
+            // Hermes owns custom endpoints as named providers; a bare env
+            // var (the old CUSTOM_API_KEY) is never read at chat time.
+            const name = customEndpointName(newProvider, newBaseUrl);
+            if (!name || !newBaseUrl) throw new Error('Enter the endpoint base URL.');
+            if (!newSecret) throw new Error('Enter an API key.');
+            await submit('custom-endpoints', {
+              name, base_url: newBaseUrl, model: newModel, api_key: newSecret, make_default: false,
+            }, 'POST');
+            await submit('model', { scope: 'main', provider: `custom:${name}`, model: newModel }, 'POST');
+          } else {
+            if (newSecret) {
+              await submit('credentials', { key: newKey, value: newSecret });
+            }
+            await submit('model', {
+              scope: 'main',
+              provider: newProvider,
+              model: newModel,
+              ...(newBaseUrl ? { base_url: newBaseUrl } : {})
+            }, 'POST');
           }
-          await submit('model', {
-            scope: 'main',
-            provider: newProvider,
-            model: newModel,
-            ...(newBaseUrl ? { base_url: newBaseUrl } : {})
-          }, 'POST');
           await load();
           window.dispatchEvent(new CustomEvent('hob:reconnect'));
           toast('Model provider saved successfully!');

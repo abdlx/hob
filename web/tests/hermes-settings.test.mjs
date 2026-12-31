@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hermesConfigChanges, hermesModelSelectionResult, providerCredentialName } from '../src/services/hermes-settings.ts';
+import { customEndpointName, hermesConfigChanges, hermesModelSelectionResult, isCustomProvider, providerCredentialName } from '../src/services/hermes-settings.ts';
 
 test('configured providers retain their credential name, respecting native primary keys and aliases', () => {
   const credentials = {
@@ -49,4 +49,13 @@ test('JSON property names cannot mutate the configuration patch prototype', () =
   assert.equal(Object.getPrototypeOf(patch), Object.prototype);
   assert.equal(Object.hasOwn(patch, '__proto__'), true);
   assert.equal(JSON.stringify(patch), '{"__proto__":"explicit-value"}');
+});
+
+test('custom providers use named endpoints, never an invented env var', () => {
+  assert.equal(isCustomProvider('custom'), true);
+  assert.equal(isCustomProvider('custom:apihost.xyz'), true);
+  assert.equal(isCustomProvider('openai'), false);
+  assert.equal(customEndpointName('custom', 'https://apihost.xyz/v1'), 'apihost.xyz');
+  assert.equal(customEndpointName('custom:apihost.xyz', 'https://other.example/v1'), 'apihost.xyz');
+  assert.equal(customEndpointName('custom', 'not a url'), '');
 });

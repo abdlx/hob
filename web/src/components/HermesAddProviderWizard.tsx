@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronRight, LoaderCircle, Sparkles } from 'lucide
 import { apiFetch } from '../services/api';
 import { buttonClass, cardClass, Field, inputClass, Notice } from './WorkspaceUI';
 import { errorText } from './workspaceUtils';
+import { isCustomProvider } from '../services/hermes-settings';
 
 interface RawCatalogModel {
   id: string;
@@ -183,7 +184,7 @@ const COMPREHENSIVE_FALLBACKS: CatalogProvider[] = [
   {
     slug: 'custom',
     name: 'Custom Compatible Endpoint',
-    key_env: 'CUSTOM_API_KEY',
+    key_env: '',
     models: [],
   },
 ];
@@ -217,6 +218,7 @@ export function HermesAddProviderWizard({
   const [validating, setValidating] = useState(false);
   const [validationError, setValidationError] = useState('');
   const [validated, setValidated] = useState(false);
+  const [probedModels, setProbedModels] = useState<string[]>([]);
 
   // Load live catalog from Hermes if available
   useEffect(() => {
@@ -264,7 +266,10 @@ export function HermesAddProviderWizard({
   const currentProvider =
     providers.find((p) => p.slug === selectedProviderSlug) || providers[0];
 
-  const availableModels: string[] = currentProvider?.models || [];
+  const isCustom = isCustomProvider(selectedProviderSlug);
+  const availableModels: string[] = isCustom && probedModels.length > 0
+    ? probedModels
+    : currentProvider?.models || [];
 
   const handleNextStep1 = () => {
     setStep(2);
@@ -285,7 +290,17 @@ export function HermesAddProviderWizard({
       if (selectedProviderSlug !== 'ollama' && !apiKey.trim()) {
         throw new Error('Please enter an API key.');
       }
-      setValidated(true);
+      if (isCustom) {
+        if (!baseUrl.trim()) throw new Error('Enter the endpoint base URL, e.g. https://api.example.com/v1.');
+        const probe = await apiFetch<{ ok: boolean; models: string[] }>(
+          `/api/hermes/providers/probe?profile=${encodeURIComponent(profile || 'default')}`,
+          { method: 'POST', body: JSON.stringify({ base_url: baseUrl.trim(), api_key: apiKey.trim() }) }
+        );
+        setProbedModels(probe.models || []);
+        if (!selectedModel && probe.models?.length > 0) setSelectedModel(probe.models[0]);
+        setValidated(true);
+      }
+      // Named providers are not probed here; do not claim the key verified.
     } catch (err) {
       setValidationError(errorText(err));
     } finally {
@@ -294,12 +309,12 @@ export function HermesAddProviderWizard({
   };
 
   const handleSave = async () => {
-    const credEnv = currentProvider.key_env || `${selectedProviderSlug.toUpperCase()}_API_KEY`;
+    const credEnv = isCustom ? '' : currentProvider.key_env || `${selectedProviderSlug.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_API_KEY`;
     await onSave(
       selectedProviderSlug,
       selectedModel.trim(),
       credEnv,
-      apiKey,
+      apiKey.trim(),
       baseUrl.trim() || undefined
     );
     // Reset wizard
@@ -309,6 +324,8 @@ export function HermesAddProviderWizard({
     setOrgId('');
     setSelectedModel('');
     setCustomModelMode(false);
+    setProbedModels([]);
+    setValidated(false);
   };
 
   return (
@@ -361,6 +378,8 @@ export function HermesAddProviderWizard({
                 setSelectedProviderSlug(e.target.value);
                 setSelectedModel('');
                 setCustomModelMode(false);
+                setProbedModels([]);
+                setValidated(false);
               }}
             >
               {providers.map((p) => (
@@ -399,6 +418,21 @@ export function HermesAddProviderWizard({
               onChange={(e) => setApiKey(e.target.value)}
             />
           </Field>
+
+          {isCustom && (
+            <Field
+              label="Endpoint Base URL"
+              hint="OpenAI-compatible base URL. The key is stored with this named endpoint in Hermes."
+            >
+              <input
+                type="text"
+                className={inputClass}
+                placeholder="https://api.example.com/v1"
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+              />
+            </Field>
+          )}
 
           {/* Advanced Options Accordion */}
           <div className="rounded-xl border border-hair bg-sunken/40 p-3">
@@ -455,7 +489,7 @@ export function HermesAddProviderWizard({
             <button
               type="button"
               className={buttonClass}
-              disabled={selectedProviderSlug !== 'ollama' && !apiKey.trim()}
+              disabled={(selectedProviderSlug !== 'ollama' && !apiKey.trim()) || (isCustom && !baseUrl.trim())}
               onClick={handleNextStep2}
             >
               Next: Select Model →
@@ -479,7 +513,7 @@ export function HermesAddProviderWizard({
           {validated && (
             <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 p-3 text-xs text-emerald-600 dark:text-emerald-400 font-medium border border-emerald-500/20">
               <Check size={15} />
-              <span>{currentProvider.name} key verified!</span>
+              <span>Endpoint reachable{probedModels.length ? ` — ${probedModels.length} models listed` : ''}.</span>
             </div>
           )}
 
@@ -545,7 +579,7 @@ export function HermesAddProviderWizard({
             <button
               type="button"
               className={`${buttonClass} inline-flex items-center gap-1.5`}
-              disabled={busy || !selectedModel.trim()}
+              disabled={busy || !selectedModel.trim() || (isCustom && !validated)}
               onClick={handleSave}
             >
               <Sparkles size={14} />

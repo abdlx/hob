@@ -28,6 +28,23 @@ export function hermesModelSelectionResult(value: unknown): HermesModelSelection
   throw new Error('Hermes did not confirm the model selection. Refresh settings before retrying.');
 }
 
+/** Custom endpoints are owned by Hermes' named-provider flow, not env vars. */
+export function isCustomProvider(provider: string) {
+  return provider === 'custom' || provider.startsWith('custom:');
+}
+
+/** Name for the Hermes custom endpoint: existing slug suffix, else the host. */
+export function customEndpointName(provider: string, baseUrl?: string) {
+  if (provider.startsWith('custom:') && provider.slice('custom:'.length).trim()) {
+    return provider.slice('custom:'.length).trim();
+  }
+  try {
+    return new URL(baseUrl || '').hostname;
+  } catch {
+    return '';
+  }
+}
+
 const isObject = (value: unknown): value is HermesConfig => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Hermes merges config updates itself. Send only edits, preserving masked secrets. */
